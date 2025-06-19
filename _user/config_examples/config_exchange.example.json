@@ -1,17 +1,15 @@
 {
     "$schema": "https://schema.freqtrade.io/schema.json",
     "dry_run": true,
-    "timeframe": "1m",
     "max_open_trades": -1,
-    "stake_amount": 100000,
     "trading_mode": "spot",
     "stake_currency": "IDR",
+    "stake_amount": 100000,
     "dry_run_wallet": 10000000,
     "startup_candle_count" : 120,
     "fiat_display_currency": "IDR",
     "tradable_balance_ratio": 0.99,
     "reduce_df_footprint": false,
-    "informative-timeframe": "1h",
     "disable_dataframe_checks": false,
     "cancel_open_orders_on_exit": true,
     "process_only_new_candles" : false,
@@ -61,10 +59,9 @@
             "ALIF/IDR",
             "APU/IDR",
             "ARB/IDR",
-            "ATA/IDR",
             "BAT/IDR",
             "BGB/IDR",
-            "BOTX/IDR",
+            "BNB/IDR",
             "BTC/IDR",
             "CBG/IDR",
             "CEL/IDR",
@@ -72,6 +69,7 @@
             "CHILLGUY/IDR",
             "CHT/IDR",
             "DEGEN/IDR",
+            "DOT/IDR",
             "ENA/IDR",
             "ETH/IDR",
             "FARTCOIN/IDR",
@@ -127,13 +125,12 @@
             "WIF/IDR",
             "WLD/IDR",
             "WTEC/IDR",
-            "XRP/IDR",
-            "ZIL/IDR"
+            "XRP/IDR"
         ],
         "pair_blacklist": [
             ".*(_PREMIUM|BEAR|BULL|DOWN|HALF|HEDGE|UP|[1235][SL])/.*",
-            "(AFA|ALA|ALL|ALPHA|APL|ASR|ATM|AUD|ACM|AERGO|AVAX)/IDR",
-            "(BAR|BEL|BNB|BITTON|BOME|BRETT|BTCST|BRZ|BUSD)/IDR",
+            "(AFA|ALA|ALL|ALPHA|APL|ASR|ATA|ATM|AUD|ACM|AERGO|AVAX)/IDR",
+            "(BAR|BEL|BITTON|BOME|BOTX|BRETT|BTCST|BRZ|BUSD)/IDR",
             "(BCH|CAI|CAD|CHF|CHZ|CITY|COTI|CRV|CUSDT)/IDR",
             "(DASH|DAI|DEGO|DOGE|DOGEGOV|DOGS)/IDR",
             "(EUR)/IDR",
@@ -155,7 +152,7 @@
             "(VAI|VELODROME)/IDR",
             "(XVS)/IDR",
             "(YBO)/IDR",
-            "(ZAR)/IDR"
+            "(ZAR|ZIL)/IDR"
         ],
         "ccxt_config": {
             "timeframes": {
@@ -423,9 +420,9 @@
     "dataformat_trades": "feather",
     "recursive_strategy_search": false,
     "db_url": "sqlite:///tradesv3.sqlite",
-    "strategy_path": "/home/runner/user_data/strategies",
+    "strategy_path": "strategies",
     "add_config_files": [
-        "/home/runner/user_data/config_examples/config_freqai.example.json",
-        "/home/runner/user_data/config_examples/config_hyperopt.example.json"
+        "config_examples/config_freqai.example.json",
+        "config_examples/config_hyperopt.example.json"
     ]
 }

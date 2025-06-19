@@ -14,7 +14,7 @@ from pythonCode import *
 from datetime import datetime
 
 
-script, output, action_path = argv
+script, output, id, param = argv
 
 # Number parameters for the range of numbers to be tested
 lower_bound = 0#Decimal( str(input("What is the lower bound? ")) )
@@ -66,23 +66,37 @@ while (current.val <= upper_bound):
 
 # write contents to file/process etc.
 output_path = 'user_data/ft_client/test_client/results/{}'.format(output)
+params_path = 'user_data/config_examples/config_params.example.json'
 
-# Load your JSON data
-with open(output_path, "r") as f:
-    data = json.load(f)
+# First load the params JSON file
+with open(params_path, "r") as params_file:
+    params = json.load(params_file)
 
-counter = 0
+with open(output_path, "r") as output_file:
+    data = json.load(output_file)
+
+counter = 1
 for org in data:
     new_org = {}
     for key, value in org.items():
         # Insert 'spin' before 'key1'
         if key == "key1":
             new_org["spin"] = utilities.get_val_spin(finished[counter])
+            # Add span field if counter matches id
+            if counter == int(id):
+                new_org["span"] = utilities.set_optimize_flags(params, param)
             counter += 1
 
         # Handle key1 and key2 by wrapping each item with a spin
         if key in ["key1", "key2"] and isinstance(value, list):
-            new_org[key] = [{"name": item, "spin": utilities.get_val_spin(finished[counter + i])} for i, item in enumerate(value)]
+            new_items = []
+            for i, item in enumerate(value):
+                item_dict = {"name": item, "spin": utilities.get_val_spin(finished[counter + i])}
+                # Add span field if counter matches id
+                if (counter + i) == int(id):
+                    item_dict["span"] = utilities.set_optimize_flags(params, param)
+                new_items.append(item_dict)
+            new_org[key] = new_items
             counter += len(value)
         else:
             new_org[key] = value

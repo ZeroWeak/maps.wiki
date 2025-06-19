@@ -19,38 +19,123 @@ from freqtrade.persistence import Trade
 
 # --------------------------------
 # Add your lib to import here
+import json
 import random
 import logging
 from itertools import product, chain
 from datetime import datetime
 from functools import reduce
+from pathlib import Path
 import talib.abstract as ta
 import pandas_ta as pd_ta
 import freqtrade.vendor.qtpylib.indicators as qtpylib
 from itertools import permutations
 
 
+# Define indicator sets (could also come from the JSON if needed)
+buy_indicators = ["BB", "MACD", "TTM", "FIBBO", "STOCHRSI"]
+sell_indicators = ["MACD", "TTM", "FIBBO", "STOCHRSI"]
 logger = logging.getLogger(__name__)
-    
+
+# ✅ 1. Recursively find the first occurrence of the 'span' key
+def find_span(obj):
+    if isinstance(obj, dict):
+        if "span" in obj:
+            return obj["span"]
+        for value in obj.values():
+            result = find_span(value)
+            if result is not None:
+                return result
+    elif isinstance(obj, list):
+        for item in obj:
+            result = find_span(item)
+            if result is not None:
+                return result
+    return None
+
+# Load JSON and extract 'span'
+param_file = Path(__file__).parent/'hyperopt_params.json'
+logger.info(f"Load params file: {param_file}")
+try:
+    with open(param_file) as file:
+        span = find_span(json.load(file))
+except FileNotFoundError:
+    logger.warning(f"Params file not found: {param_file}")
+except json.JSONDecodeError:
+    logger.error(f"Invalid JSON in params file: {param_file}")
+except Exception as e:
+    logger.error(f"Error loading params: {str(e)}")
+
+# ✅ 2. Helper function to construct parameters
+def get_param_config(span: dict, space: str, name: str):
+    config = span[space][name]
+    param_type = config["type"]
+    optimize = config.get("optimize", False)
+    default = config["default"]
+
+    if param_type == "IntParameter":
+        return IntParameter(
+            low=config["low"],
+            high=config["high"],
+            default=default,
+            space=space,
+            optimize=optimize
+        )
+    elif param_type == "DecimalParameter":
+        return DecimalParameter(
+            low=config['low'],
+            high=config['high'],
+            default=default,
+            decimals=config.get('decimals', 3),
+            space=space,
+            optimize=optimize
+        )
+    elif param_type == "BooleanParameter":
+        return BooleanParameter(
+            default=default,
+            space=space,
+            optimize=optimize
+        )
+    elif param_type == "CategoricalParameter":
+        return CategoricalParameter(
+            categories=config['choices'],
+            default=default,
+            space=space,
+            optimize=optimize
+        )
+    else:
+        raise ValueError(f"Unknown parameter type: {param_type}")
+
+# ✅ 3. Generate permutations and insert them into the span config before using them
 def indicator_permutations(profiles, max_indicators=1, include_none=False):
     profile_permutations = set()
     if include_none:
         profile_permutations.add("NONE")
-
     if max_indicators == 1:
         profile_permutations.update(profiles)
         return profile_permutations
-
-    for i in range(1, len(profiles)+1):
+    for i in range(1, len(profiles) + 1):
         for perm in permutations(profiles, i):
             if len(perm) <= max_indicators:
-                profile_permutations.add(", ".join(sorted(list(perm))))
-
+                profile_permutations.add(", ".join(sorted(perm)))
     return profile_permutations
+
+# Insert computed categories into the JSON-loaded span
+span["buy"]["buy_additional_indicator"]["choices"] = sorted(
+    indicator_permutations(buy_indicators, max_indicators=2, include_none=True)
+)
+span["sell"]["sell_additional_indicator"]["choices"] = sorted(
+    indicator_permutations(sell_indicators, max_indicators=2, include_none=True)
+)
+
+# Preload strategy attributes
+strategy_attrs = {}
+for section, keys in span.items():
+    for key in keys:
+        strategy_attrs[key] = get_param_config(span, section, key)
 
 
 class fibbo(IStrategy):
-
     # Strategy interface version - allow new iterations of the strategy interface.
     # Check the documentation or the Sample strategy to get the latest version.
     INTERFACE_VERSION = 3
@@ -62,24 +147,8 @@ class fibbo(IStrategy):
     timeframe = "1m"
     informative_timeframe = "15m"
 
-    # Run "populate_indicators()" only for new candle.
-    process_only_new_candles = True
-
-    # Number of candles the strategy requires before producing valid signals
-    startup_candle_count: int = 200
-
-    # Optimal stoploss designed for the strategy.
-    # This attribute will be overridden if the config file contains "stoploss".
+    # Hyperoptable parameters
     stoploss = -0.1
-    use_custom_stoploss = True
-
-    # These values can be overridden in the config.
-    use_exit_signal = True
-    exit_profit_only = False
-    ignore_roi_if_entry_signal = False
-
-    # Minimal ROI designed for the strategy.
-    # This attribute will be overridden if the config file contains "minimal_roi".
     minimal_roi = {
         "0": 0.298,
         "115": 0.144,
@@ -87,7 +156,6 @@ class fibbo(IStrategy):
         "507": 0
     }
 
-    # Hyperoptable parameters
     macd_profiles = {
         "1m": {
             "fast": 6,
@@ -106,50 +174,63 @@ class fibbo(IStrategy):
         },
     }
 
-    # Trailing stop
+    order_time_in_force = {
+        "entry": "GTC",
+        "exit": "GTC"
+    }
+
+    # See the config
     trailing_stop = True
-    trailing_stop_positive = 0.236
-    trailing_stop_positive_offset = 0.786
-    trailing_only_offset_is_reached = True
+    use_exit_signal = True
+    exit_profit_only = False
+    use_custom_stoploss = True
+    process_only_new_candles = True
+    ignore_roi_if_entry_signal = False
 
-    # Optional order time in force.
-    order_time_in_force = {"entry": "GTC", "exit": "GTC"}
+    # Plot config
+    plot_cofig = {
+        "main_plot": {
+            "tema": {},
+            "sar": {"color": "white"},
+        },
+        "subplots": {
+            "MACD": {
+                "macd": {"color": "blue"},
+                "macdsignal": {"color": "orange"},
+            },
+            "RSI": {
+                "rsi": {"color": "red"},
+            },
+        },
+    }
 
-    fast_demas      = [5, 8, 13, 21]
-    slow_emas       = [34, 55, 89, 144]
-    sell_indicators = ["MACD", "TTM", "FIBBO", "STOCHRSI"]
-    buy_indicators  = ["BB", "MACD", "TTM", "FIBBO", "STOCHRSI"]
-    
-    # Fibonacci-aligned periods only
-    buy_additional_indicators   = indicator_permutations(buy_indicators, max_indicators=2)
-    sell_additional_indicators  = indicator_permutations(sell_indicators, max_indicators=2)
-    buy_additional_indicator    = CategoricalParameter(buy_additional_indicators, default="NONE", optimize=True)
-    sell_additional_indicator   = CategoricalParameter(sell_additional_indicators, default="NONE", optimize=True)
 
-    # Define the parameter spaces
-    period                      = IntParameter(5, 50, default=14, space="buy", optimize=False)
-    smoothD                     = IntParameter(2, 5, default=3, space="buy", optimize=False) # Smoothing for %D line
-    SmoothK                     = IntParameter(2, 5, default=3, space="buy", optimize=False) # Smoothing for %K line.
-    buy_rsi                     = IntParameter(10, 45, default=25, space="buy", optimize=False)
-    sell_rsi                    = IntParameter(70, 100, default=89, space="sell", optimize=False)
-    buy_stoch_osc               = IntParameter(0, 30, default=10, space="buy", optimize=False)    
-    sell_stoch_osc              = IntParameter(70, 100, default=77, space="sell", optimize=False)
-    buy_slow_ema                = CategoricalParameter(slow_emas, default=34, space="buy", optimize=False)
-    buy_fast_dema               = CategoricalParameter(fast_demas, default=13, space="buy", optimize=False)
-    buy_fib_level               = CategoricalParameter(["0.236", "0.382", "0.618", "0.786"], default="0.618", space='buy', optimize=False)
-    sell_fib_level              = CategoricalParameter(["0.236", "0.382", "0.618", "0.786"], default="0.786", space='sell', optimize=False)
-    buy_swing_period            = IntParameter(30, 100, default=50, space="buy", optimize=False)
-    sell_rsi_threshold          = IntParameter(60, 80, default=75, space="sell", optimize=False)
-    cooldown_lookback           = IntParameter(2, 48, default=30, space="protection", optimize=True)
-    low_profit_trade_limit      = IntParameter(2, 10, default=9, space="protection", optimize=True)
-    max_drawdown_trade_limit    = IntParameter(2, 10, default=3, space="protection", optimize=True)
-    stop_duration               = IntParameter(12, 200, default=43, space="protection", optimize=True)
-    trade_limit                 = IntParameter(2, 10, default=5, space="protection", optimize=True)
-    use_low_profit              = BooleanParameter(default=False, space="protection", optimize=True)
-    use_max_drawdown_protection = BooleanParameter(default=False, space="protection", optimize=True)
-    use_stop_protection         = BooleanParameter(default=True, space="protection", optimize=True)
-    atr_stoploss_multiplier     = IntParameter(1, 3, default=1.5, space='stoploss', optimize=True)
+    def __init__(self, config: dict) -> None:
+        super().__init__(config)
 
+        # Override settings ONLY during hyperopt
+        if config.get('runmode') == 'hyperopt':
+            self.trailing_stop = True
+            self.use_exit_signal = False
+            self.use_custom_stoploss = False
+            self.minimal_roi = {"0": 100}
+
+        # Optional: update dynamic ROI logic
+        if hasattr(self, 'update_roi'):
+            self.update_roi()
+
+        # Optional: apply hyperopt value of max_open_trades to config
+        if hasattr(self, 'max_open_trades') and self.max_open_trades.value != -1:
+            self.config['max_open_trades'] = self.max_open_trades.value
+
+    def update_roi(self):
+        """Update ROI based on current parameter values"""
+        self.minimal_roi = {
+            "0": float(self.roi_p1.value),
+            str(int(self.roi_t1.value)): float(self.roi_p2.value),
+            str(int(self.roi_t2.value)): float(self.roi_p3.value),
+            str(int(self.roi_t3.value)): 0
+        }
 
     @property
     def protections(self):
@@ -208,22 +289,6 @@ class fibbo(IStrategy):
             return -1  # stop out
         return 1  # continue
 
-    plot_config = {
-        "main_plot": {
-            "tema": {},
-            "sar": {"color": "white"},
-        },
-        "subplots": {
-            "MACD": {
-                "macd": {"color": "blue"},
-                "macdsignal": {"color": "orange"},
-            },
-            "RSI": {
-                "rsi": {"color": "red"},
-            },
-        },
-    }
-
     def custom_params(self, pair: str, param: str):
         return self.custom_pair_params.get(pair, {}).get(param, getattr(self, param).value)
 
@@ -279,7 +344,7 @@ class fibbo(IStrategy):
         #dataframe['fastd_rsi'] = stoch_rsi['fastd']
         #dataframe['fastk_rsi'] = stoch_rsi['fastk']
         stoch_rsi = (dataframe['rsi'] - dataframe['rsi'].rolling(self.period.value).min()) / (dataframe['rsi'].rolling(self.period.value).max() - dataframe['rsi'].rolling(self.period.value).min())
-        dataframe['fastk_rsi'] = (stoch_rsi * 100).rolling(self.SmoothK.value).mean()
+        dataframe['fastk_rsi'] = (stoch_rsi * 100).rolling(self.smoothK.value).mean()
         dataframe['fastd_rsi'] = dataframe['fastk_rsi'].rolling(self.smoothD.value).mean()
 
         # MACD (See Hyperopt Table)
@@ -295,10 +360,10 @@ class fibbo(IStrategy):
         dataframe['bb_lowerband'] = bollinger['lowerband']
 
         # EMA & DEMA
-        for period in self.slow_emas:
-            dataframe[f'ema{period}'] = ta.EMA(dataframe, timeperiod=period)
-        for period in self.fast_demas:
-            dataframe[f'dema{period}'] = ta.DEMA(dataframe, timeperiod=period)
+        for period in span["buy"]["buy_slow_ema"]["choices"]:
+            dataframe[f'ema{period}'] = ta.EMA(dataframe, timeperiod=int(period))
+        for period in span["buy"]["buy_fast_dema"]["choices"]:
+            dataframe[f'dema{period}'] = ta.DEMA(dataframe, timeperiod=int(period))
 
         # Swing high/low for Fibonacci levels
         dataframe['swing_high'] = dataframe['high'].rolling(self.buy_swing_period.value).max()
@@ -327,10 +392,10 @@ class fibbo(IStrategy):
         informative['macdhist'] = macd_inf['macdhist']
         informative['macdsignal'] = macd_inf['macdsignal']
 
-        for period in self.slow_emas:
-            informative[f'ema{period}'] = ta.EMA(informative, timeperiod=period)
-        for period in self.fast_demas:
-            informative[f'dema{period}'] = ta.DEMA(informative, timeperiod=period)
+        for period in span["buy"]["buy_slow_ema"]["choices"]:
+            informative[f'ema{period}'] = ta.EMA(informative, timeperiod=int(period))
+        for period in span["buy"]["buy_fast_dema"]["choices"]:
+            informative[f'dema{period}'] = ta.DEMA(informative, timeperiod=int(period))
 
         # Merge informative pair data into main dataframe
         merged_dataframe = merge_informative_pair(dataframe, informative, self.timeframe, self.informative_timeframe, ffill=True)
@@ -419,3 +484,7 @@ class fibbo(IStrategy):
                 'exit_long'] = 1
             
         return dataframe
+
+# Inject hyperopt parameters AFTER class definition
+for key, value in strategy_attrs.items():
+    setattr(fibbo, key, value)
