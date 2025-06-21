@@ -47,11 +47,10 @@ hyperopt() {
   # Load JSON and filter by given ID
   jq -c --argjson ids "[$(echo "$*" | sed 's/ /,/g')]" '.pipelines[] | select(.id as $id | $ids | index($id))' $HYPERFILE | while read -r pipeline; do
     end_date=$(date +"%Y%m%d")
+    days=$(echo "$pipeline" | jq -r '.days')
     start_date=$(date -d "$days days ago" +"%Y%m%d")
-    timerange="$start_date-$end_date"
 
     id=$(echo "$pipeline" | jq -r '.id')
-    days=$(echo "$pipeline" | jq -r '.days')
     epochs=$(echo "$pipeline" | jq -r '.epochs')
     loss=$(echo "$pipeline" | jq -r '.hyperopt_loss')
 
@@ -123,6 +122,7 @@ hyperopt() {
 }
 
 calculate_score() {
+  sleep 5
   local dir="user_data/backtest_results"
   local latest_zip=$(ls -t "$dir/backtest-result-"*.zip 2>/dev/null | head -n 1)
   if [[ -z "$latest_zip" ]]; then
